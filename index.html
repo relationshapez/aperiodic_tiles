@@ -1,0 +1,300 @@
+<!--
+  Copyright (c) 2026 Alan Miller
+  Released under the MIT License
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Relationshapez: Aperiodic Tessellations</title>
+<style>
+:root{--gw-blue:#033C5A;--gw-buff:#D6BF91;--gw-buff-dark:#9C7A3E;--bg:#F7F5F0;--panel:#FFFFFF;--line:#D7DDE4;--text:#1F2937;--muted:#6B7280;--danger:#B42318;--ok:#1F7A4D;}
+*{box-sizing:border-box}html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overscroll-behavior:none}body{padding:10px}.app{max-width:940px;margin:0 auto;display:grid;gap:10px}.panel{background:var(--panel);border-radius:18px;padding:12px;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+.controls{display:grid;grid-template-columns:1fr;gap:10px}.field{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px 10px;align-items:center}label{font-weight:850;color:var(--gw-blue)}select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--text);font:inherit;font-weight:750;min-height:42px}select:focus{outline:none;border-color:var(--gw-blue);box-shadow:0 0 0 3px rgba(3,60,90,.10)}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.btn{border:0;background:var(--gw-blue);color:#fff;padding:10px 13px;border-radius:12px;font-weight:850;cursor:pointer;min-height:42px;touch-action:manipulation;line-height:1}.btn.secondary{background:var(--gw-buff);color:var(--gw-blue)}.btn.danger{background:var(--danger);color:#fff}.btn:active:not(:disabled){transform:scale(.98)}.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
+.tile-palette{display:flex;flex-wrap:wrap;gap:8px}.tile-choice{display:flex;align-items:center;justify-content:center;border:1px solid var(--gw-buff);background:#fff;color:var(--gw-blue);border-radius:14px;padding:7px;font-weight:850;min-height:44px;min-width:48px;cursor:grab;touch-action:none;user-select:none}.tile-choice:active{cursor:grabbing}.tile-choice svg{width:32px;height:32px;display:block}.tile-choice .mini{fill:#fff;stroke:var(--gw-buff);stroke-width:7;stroke-linejoin:round}.tile-choice .bar{stroke:var(--gw-buff);stroke-width:8;stroke-linecap:round}.tile-choice.dragging{box-shadow:0 0 0 3px rgba(3,60,90,.12);background:#fbfaf6}.check-row{display:flex;align-items:center;gap:10px;font-weight:850;color:var(--gw-blue);min-height:42px}.check-row input{width:22px;height:22px;accent-color:var(--gw-blue)}
+.mode-toggle{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}.mode-toggle button{border:0;background:#fff;color:var(--gw-blue);font:inherit;font-weight:900;min-height:42px}.mode-toggle button.active{background:var(--gw-blue);color:#fff}.status{font-weight:850;color:var(--gw-blue);line-height:1.25;min-height:1.25em}.status .bad{color:var(--danger)}.status .good{color:var(--ok)}
+.canvas-wrap{position:relative;touch-action:none;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:radial-gradient(circle at 20% 20%, rgba(214,191,145,.20), transparent 34%), linear-gradient(180deg,#ffffff 0%,#fbfaf6 100%)}canvas{display:block;width:100%;height:min(70vh,650px);min-height:410px;touch-action:none}
+@media (min-width:760px){.controls.two{grid-template-columns:1fr 1fr}.field.wide{grid-column:1/-1}.status{grid-column:1/-1}.btn-row{justify-content:flex-start}}@media (max-width:470px){body{padding:8px}.panel{padding:10px;border-radius:16px}.field{grid-template-columns:72px minmax(0,1fr)}.btn{padding:10px 11px}canvas{height:66vh;min-height:360px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="panel controls two">
+    <div class="field"><label for="setSelect">Tiles</label><select id="setSelect"></select></div>
+    <label class="check-row" id="hideMarksRow" for="hideMarksCheck"><input id="hideMarksCheck" type="checkbox" /> Hide markings</label>
+    <div class="field wide"><label>Choose</label><div id="tilePalette" class="tile-palette" role="group" aria-label="Tile choices"></div></div>
+    <div class="field wide"><label>Mode</label><div class="mode-toggle"><button id="placeModeBtn" type="button" class="active">Place Tile</button><button id="panModeBtn" type="button">Pan/Zoom</button></div></div>
+    <div class="btn-row"><button id="undoBtn" class="btn secondary" type="button">Undo</button><button id="resetBtn" class="btn danger" type="button">Reset</button></div>
+    <div class="status" id="status" aria-live="polite"></div>
+  </div>
+  <div class="panel"><div id="canvasWrap" class="canvas-wrap"><canvas id="board"></canvas></div></div>
+</div>
+<script>
+(()=>{
+'use strict';
+const PHI=(1+Math.sqrt(5))/2, EPS=1e-6;
+const GW_BLUE='#033C5A', GW_BUFF='#D6BF91', DANGER='#B42318', MARK1=GW_BLUE, MARK2=GW_BLUE;
+const canvas=document.getElementById('board'), ctx=canvas.getContext('2d',{alpha:false});
+const setSelect=document.getElementById('setSelect'), tilePalette=document.getElementById('tilePalette');
+const undoBtn=document.getElementById('undoBtn'), resetBtn=document.getElementById('resetBtn');
+const placeModeBtn=document.getElementById('placeModeBtn'), panModeBtn=document.getElementById('panModeBtn'), hideMarksCheck=document.getElementById('hideMarksCheck'), hideMarksRow=document.getElementById('hideMarksRow'), statusEl=document.getElementById('status');
+let cssW=1, cssH=1, dpr=1, currentSet=null, tiles=[], history=[], mode='place', ghost=null, dragNew=null, dragExisting=null;
+let view={scale:80,tx:0,ty:0};
+let pointerState={pointers:new Map(),dragging:false,lastX:0,lastY:0,pinchDist:0};
+let badSegments=[], badTileIds=new Set();
+let nextId=1;
+
+function penroseTiles(){const s72=Math.sin(2*Math.PI/5), c72=Math.cos(2*Math.PI/5);return {name:'Penrose',key:'penrose',step:36,hasBars:true,tiles:{
+  // Coordinates matched to the Penrose Kite Dart mapping test file. Ammann bars replace the older edge-dot markings; A4 bars are vertex-to-vertex segments in the restored Ammann A4 tile coordinates.
+  kite:{label:'Kite',accent:'#033C5A',points:[[0,0],[s72,c72],[0,PHI],[-s72,c72]],edgeMarks:[+1,+2,-1,-2],bars:(()=>{
+    // Penrose-kite Ammann-bar points from the user's corrected geometric description.
+    // Short edges have length 1: A and B are 1/4 from the top vertex.
+    // Long edges have length phi: C and D are (phi-1)/2 from the bottom vertex.
+    const lerp=(p,q,t)=>[p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])];
+    const top=[0,0], right=[s72,c72], bottom=[0,PHI], left=[-s72,c72];
+    const fShort=1/4;
+    const fLong=(PHI-1)/(2*PHI);
+    const A=lerp(top,left,fShort), B=lerp(top,right,fShort);
+    const C=lerp(bottom,left,fLong), D=lerp(bottom,right,fLong);
+    return [
+      [C,D,MARK1],
+      [A,D,MARK1],
+      [B,C,MARK1]
+    ];
+  })()},
+  dart:{label:'Dart',accent:'#9C7A3E',points:[[-s72,0],[0,c72],[s72,0],[0,1+c72]],edgeMarks:[-1,+2,+1,-2],bars:(()=>{
+    // Penrose-dart Ammann-bar points from the user's corrected geometric description.
+    // Short edges have length 1: A and B are 3/4 from the top (concave) vertex.
+    // Long edges have length phi: C and D are phi - (phi-1)/2 from the bottom vertex.
+    const lerp=(p,q,t)=>[p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])];
+    const left=[-s72,0], top=[0,c72], right=[s72,0], bottom=[0,1+c72];
+    const fShort=3/4;
+    const fLong=(PHI - (PHI-1)/2)/PHI;
+    const A=lerp(top,left,fShort), B=lerp(top,right,fShort);
+    const C=lerp(bottom,left,fLong), D=lerp(bottom,right,fLong);
+    return [
+      [A,C,MARK1],
+      [B,D,MARK1],
+      [C,D,MARK1]
+    ];
+  })()}
+}};}
+function spectreTiles(){const pts=[[0,0],[0,-1],[.8660254038,-1.5],[.3660254038,-2.3660254038],[-.6339745962,-2.3660254038],[-.6339745962,-3.3660254038],[-1.5,-3.8660254038],[-2,-3],[-1.5,-2.1339745962],[-2.3660254038,-1.6339745962],[-2.3660254038,-.6339745962],[-2.3660254038,.3660254038],[-1.5,.8660254038],[-1,0]];return {name:'Spectre',key:'spectre',step:30,hasBars:false,tiles:{spectre:{label:'Spectre',accent:'#033C5A',points:pts,edgeMarks:[],bars:[]}}};}
+function a4Tiles(){const rt=0.41421356237309515, r2=1.4142135623730951, w=0.5857864376269049;return {name:'Ammann',key:'a4',step:45,hasBars:true,tiles:{
+  // Ammann A4 tile outlines restored to the mathematical coordinates used in the supplied Ammann A4 HTML.
+  // The mapped bar endpoints landed on vertices, so the bars are now stored as vertex-to-vertex segments in this coordinate system.
+  red:{label:'A4 red',accent:'#B42318',points:[[0,rt],[rt,rt],[rt,0],[r2,0],[r2,1],[1,1],[1,r2],[0,r2]],edgeMarks:[+1,-2,+3,-4,+1,-2,+3,-4],bars:[
+    [[rt,0],[1,r2],MARK1],
+    [[0,rt],[r2,1],MARK1]
+  ]},
+  white:{label:'A4 white',accent:'#6B7280',points:[[0,rt],[w,rt],[w,0],[1,0],[1,r2],[0,r2]],edgeMarks:[-1,+2,-3,+4,-1,+2],bars:[
+    [[w,rt],[1,r2],MARK1],
+    [[0,rt],[1,0],MARK1]
+  ]},
+  flippedWhite:{label:'A4 flipped white',accent:'#6B7280',points:[[1,rt],[1-w,rt],[1-w,0],[0,0],[0,r2],[1,r2]],edgeMarks:[-2,+1,-4,+3,-2,+1],bars:[
+    [[1-w,rt],[0,r2],MARK1],
+    [[1,rt],[0,0],MARK1]
+  ]}
+}};}
+const SETS=[a4Tiles(),penroseTiles(),spectreTiles()];
+function clone(o){return JSON.parse(JSON.stringify(o));}
+function rotMatrix(deg){const a=deg*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return [c,-s,s,c];}
+function apply(p,t){return [t.a*p[0]+t.b*p[1]+t.x,t.c*p[0]+t.d*p[1]+t.y];}
+function centroid(points){let x=0,y=0; for(const p of points){x+=p[0]; y+=p[1];} return [x/points.length,y/points.length];}
+function transformForCenter(type,center,deg=0){const proto=currentSet.tiles[type], c=centroid(proto.points), r=rotMatrix(deg); return {a:r[0],b:r[1],c:r[2],d:r[3],x:center[0]-(r[0]*c[0]+r[1]*c[1]),y:center[1]-(r[2]*c[0]+r[3]*c[1]),rot:deg};}
+function worldToScreen(p){return [p[0]*view.scale+view.tx,p[1]*view.scale+view.ty];}
+function screenToWorld(x,y){return [(x-view.tx)/view.scale,(y-view.ty)/view.scale];}
+function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1]);}
+function roundKey(p){return `${Math.round(p[0]*1000)},${Math.round(p[1]*1000)}`;}
+function signedEdgeKey(a,b){return `${roundKey(a)}>${roundKey(b)}`;}
+function transformedPoints(tile){return currentSet.tiles[tile.type].points.map(p=>apply(p,tile.t));}
+function tileCenter(tile){return centroid(transformedPoints(tile));}
+function tileEdges(tile){const pts=transformedPoints(tile), marks=currentSet.tiles[tile.type].edgeMarks||[];return pts.map((a,i)=>({tileId:tile.id,idx:i,a,b:pts[(i+1)%pts.length],mark:marks[i]||0,key:signedEdgeKey(a,pts[(i+1)%pts.length])}));}
+function allVertices(exceptId=null){const vs=[]; for(const t of tiles){if(t.id===exceptId)continue; for(const p of transformedPoints(t))vs.push(p);} return vs;}
+function nearestVertexTo(p,maxScreen=18,exceptId=null){let best=null,bd=maxScreen/view.scale; for(const v of allVertices(exceptId)){const d=dist(p,v); if(d<bd){bd=d; best=v;}} return best;}
+function snapTile(tile){let best=null,bd=18/view.scale; const pts=transformedPoints(tile), vs=allVertices(tile.id); for(const p of pts) for(const v of vs){const d=dist(p,v); if(d<bd){bd=d; best=[v[0]-p[0],v[1]-p[1]];}} if(best){tile.t.x+=best[0]; tile.t.y+=best[1];}}
+function pointInPoly(p,poly){let inside=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j]; if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])) inside=!inside;} return inside;}
+function pointSegDist(p,a,b){const vx=b[0]-a[0],vy=b[1]-a[1],wx=p[0]-a[0],wy=p[1]-a[1],l2=vx*vx+vy*vy||1; let t=(wx*vx+wy*vy)/l2; t=Math.max(0,Math.min(1,t)); return Math.hypot(p[0]-(a[0]+t*vx),p[1]-(a[1]+t*vy));}
+function pointOnPolyBoundary(p,poly,tol=1e-4){for(let i=0;i<poly.length;i++){if(pointSegDist(p,poly[i],poly[(i+1)%poly.length])<=tol)return true;} return false;}
+function pointStrictlyInPoly(p,poly){return pointInPoly(p,poly)&&!pointOnPolyBoundary(p,poly);}
+function topTileAt(p){const edgeTol=16/view.scale; for(let i=tiles.length-1;i>=0;i--){const poly=transformedPoints(tiles[i]); if(pointInPoly(p,poly))return tiles[i]; for(let j=0;j<poly.length;j++){if(pointSegDist(p,poly[j],poly[(j+1)%poly.length])<edgeTol)return tiles[i];}} return null;}
+function nearestTileVertex(p,maxScreen=32){let best=null,bd=maxScreen/view.scale; for(let ti=tiles.length-1;ti>=0;ti--){const pts=transformedPoints(tiles[ti]); for(let i=0;i<pts.length;i++){const d=dist(p,pts[i]); if(d<bd){bd=d; best={tile:tiles[ti],index:i,point:pts[i]};}}} return best;}
+function orient(a,b,c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
+function onSegment(a,b,p){return Math.min(a[0],b[0])-EPS<=p[0]&&p[0]<=Math.max(a[0],b[0])+EPS&&Math.min(a[1],b[1])-EPS<=p[1]&&p[1]<=Math.max(a[1],b[1])+EPS&&Math.abs(orient(a,b,p))<1e-4;}
+function samePoint(a,b){return dist(a,b)<1e-4;}
+function edgeParam(e,p){const vx=e.b[0]-e.a[0],vy=e.b[1]-e.a[1],len2=vx*vx+vy*vy||1;return ((p[0]-e.a[0])*vx+(p[1]-e.a[1])*vy)/len2;}
+function pointAtEdgeParam(e,t){return [e.a[0]+(e.b[0]-e.a[0])*t,e.a[1]+(e.b[1]-e.a[1])*t];}
+function addBadSegment(tileId,a,b){if(dist(a,b)>1e-5)badSegments.push({tileId,a,b});}
+function addBadEdgePortion(e,lo=0,hi=1){lo=Math.max(0,Math.min(1,lo));hi=Math.max(0,Math.min(1,hi));if(hi-lo>1e-5)addBadSegment(e.tileId,pointAtEdgeParam(e,lo),pointAtEdgeParam(e,hi));}
+function mergeIntervals(intervals){
+  const clipped=intervals.map(([a,b])=>[Math.max(0,Math.min(a,b)),Math.min(1,Math.max(a,b))]).filter(([a,b])=>b-a>1e-4).sort((u,v)=>u[0]-v[0]);
+  const merged=[];
+  for(const iv of clipped){if(!merged.length||iv[0]>merged[merged.length-1][1]+1e-4)merged.push(iv.slice());else merged[merged.length-1][1]=Math.max(merged[merged.length-1][1],iv[1]);}
+  return merged;
+}
+function collinearOverlapInterval(e1,e2){
+  if(Math.abs(orient(e1.a,e1.b,e2.a))>1e-4||Math.abs(orient(e1.a,e1.b,e2.b))>1e-4)return null;
+  const t0=edgeParam(e1,e2.a), t1=edgeParam(e1,e2.b), lo=Math.max(0,Math.min(t0,t1)), hi=Math.min(1,Math.max(t0,t1));
+  return hi-lo>1e-4?[lo,hi]:null;
+}
+function edgeRelation(e1,e2){
+  const a=e1.a,b=e1.b,c=e2.a,d=e2.b;
+  const ov=collinearOverlapInterval(e1,e2);
+  if(ov)return 'overlap';
+  const o1=orient(a,b,c),o2=orient(a,b,d),o3=orient(c,d,a),o4=orient(c,d,b);
+  if(Math.abs(o1)<1e-4&&onSegment(a,b,c))return 'touch';
+  if(Math.abs(o2)<1e-4&&onSegment(a,b,d))return 'touch';
+  if(Math.abs(o3)<1e-4&&onSegment(c,d,a))return 'touch';
+  if(Math.abs(o4)<1e-4&&onSegment(c,d,b))return 'touch';
+  return (o1*o2<0&&o3*o4<0)?'cross':'none';
+}
+function tileById(id){return tiles.find(t=>t.id===id)||null;}
+function transformedBars(tile){const proto=currentSet.tiles[tile.type];return (proto.bars||[]).map(b=>({p:apply(b[0],tile.t),q:apply(b[1],tile.t),kind:b[2]||MARK1}));}
+function segmentIntersectionParam(a,b,c,d){
+  const r=[b[0]-a[0],b[1]-a[1]], s=[d[0]-c[0],d[1]-c[1]], den=r[0]*s[1]-r[1]*s[0];
+  if(Math.abs(den)<1e-8)return null;
+  const qp=[c[0]-a[0],c[1]-a[1]], t=(qp[0]*s[1]-qp[1]*s[0])/den, u=(qp[0]*r[1]-qp[1]*r[0])/den;
+  if(t>=-1e-4&&t<=1+1e-4&&u>=-1e-4&&u<=1+1e-4)return Math.max(0,Math.min(1,t));
+  return null;
+}
+function sideOfEdge(edge,p){
+  const v=orient(edge.a,edge.b,p);
+  return Math.abs(v)<1e-5?0:(v>0?1:-1);
+}
+function addIncidentSide(sides,edge,p,q){
+  const s=sideOfEdge(edge,q);
+  if(s>0)sides.pos=true;
+  else if(s<0)sides.neg=true;
+  else {
+    // If a marking lies exactly along the shared boundary, treat it as neutral rather than a mismatch.
+    sides.neutral=true;
+  }
+}
+function markingCrossingsOnOverlap(baseEdge,tile,lo,hi){
+  const groups=[];
+  const add=(t,sideInfo)=>{
+    if(t<lo-1e-4||t>hi+1e-4)return;
+    t=Math.max(lo,Math.min(hi,t));
+    let g=groups.find(x=>Math.abs(x.t-t)<1e-3);
+    if(!g){g={t,pos:false,neg:false,neutral:false};groups.push(g);}
+    if(sideInfo.pos)g.pos=true;
+    if(sideInfo.neg)g.neg=true;
+    if(sideInfo.neutral)g.neutral=true;
+  };
+  for(const bar of transformedBars(tile)){
+    const sp=sideOfEdge(baseEdge,bar.p), sq=sideOfEdge(baseEdge,bar.q);
+    const tp=edgeParam(baseEdge,bar.p), tq=edgeParam(baseEdge,bar.q);
+    // Endpoint-on-boundary case: the marking starts or ends at the shared edge.
+    // It only needs a matching incident marking from the other side unless another bar crosses there.
+    if(Math.abs(sp)===0&&tp>=lo-1e-4&&tp<=hi+1e-4&&pointSegDist(bar.p,baseEdge.a,baseEdge.b)<1e-4){
+      const sides={pos:false,neg:false,neutral:false};
+      addIncidentSide(sides,baseEdge,bar.p,bar.q);
+      add(tp,sides);
+    }
+    if(Math.abs(sq)===0&&tq>=lo-1e-4&&tq<=hi+1e-4&&pointSegDist(bar.q,baseEdge.a,baseEdge.b)<1e-4){
+      const sides={pos:false,neg:false,neutral:false};
+      addIncidentSide(sides,baseEdge,bar.q,bar.p);
+      add(tq,sides);
+    }
+    // Crossing case: one drawn marking segment passes through the shared edge.
+    // This handles Penrose/Ammann markings intentionally extending outside their source tile.
+    const t=segmentIntersectionParam(baseEdge.a,baseEdge.b,bar.p,bar.q);
+    if(t!==null&&t>=lo-1e-4&&t<=hi+1e-4){
+      const sides={pos:false,neg:false,neutral:false};
+      addIncidentSide(sides,baseEdge,null,bar.p);
+      addIncidentSide(sides,baseEdge,null,bar.q);
+      add(t,sides);
+    }
+  }
+  groups.sort((a,b)=>a.t-b.t);
+  return groups;
+}
+function combineMarkingGroups(groups){
+  const combined=[];
+  for(const g of groups){
+    let h=combined.find(x=>Math.abs(x.t-g.t)<1e-3);
+    if(!h){h={t:g.t,pos:false,neg:false,neutral:false};combined.push(h);}
+    if(g.pos)h.pos=true;
+    if(g.neg)h.neg=true;
+    if(g.neutral)h.neutral=true;
+  }
+  combined.sort((a,b)=>a.t-b.t);
+  return combined;
+}
+function markingsContinueAcross(e1,e2,lo,hi){
+  if(!currentSet.hasBars||hideMarksCheck.checked)return true;
+  const t1=tileById(e1.tileId), t2=tileById(e2.tileId); if(!t1||!t2)return true;
+  const groups=combineMarkingGroups([
+    ...markingCrossingsOnOverlap(e1,t1,lo,hi),
+    ...markingCrossingsOnOverlap(e1,t2,lo,hi)
+  ]);
+  // A valid Ammann continuation means that every visible marking contact on the shared edge
+  // has marking geometry incident from both sides of that shared edge. A single bar that
+  // passes through the edge is therefore valid by itself.
+  for(const g of groups){
+    if(g.neutral)continue;
+    if(!(g.pos&&g.neg))return false;
+  }
+  return true;
+}
+function validate(){badSegments=[];badTileIds=new Set(); if(!currentSet){return;} const edges=tiles.flatMap(tileEdges), covered=edges.map(()=>[]); let conflicts=0, adj=0;
+  for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+    if(edges[i].tileId===edges[j].tileId)continue;
+    const rel=edgeRelation(edges[i],edges[j]);
+    if(rel==='none'||rel==='touch')continue;
+    if(rel==='cross'){addBadEdgePortion(edges[i]);addBadEdgePortion(edges[j]);badTileIds.add(edges[i].tileId);badTileIds.add(edges[j].tileId);conflicts++;continue;}
+    if(rel==='overlap'){
+      const iv1=collinearOverlapInterval(edges[i],edges[j]);
+      const iv2=collinearOverlapInterval(edges[j],edges[i]);
+      if(!iv1||!iv2)continue;
+      covered[i].push(iv1); covered[j].push(iv2); adj++;
+      if(!markingsContinueAcross(edges[i],edges[j],iv1[0],iv1[1])){addBadEdgePortion(edges[i],iv1[0],iv1[1]);addBadEdgePortion(edges[j],iv2[0],iv2[1]);conflicts++;}
+    }
+  }
+  edges.forEach((e,idx)=>{let cursor=0; for(const [lo,hi] of mergeIntervals(covered[idx])){if(lo-cursor>1e-4)addBadEdgePortion(e,cursor,lo); cursor=Math.max(cursor,hi);} if(1-cursor>1e-4)addBadEdgePortion(e,cursor,1);});
+  for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
+    const pi=transformedPoints(tiles[i]), pj=transformedPoints(tiles[j]);
+    const interiorOverlap=pi.some(p=>pointStrictlyInPoly(p,pj))||pj.some(p=>pointStrictlyInPoly(p,pi));
+    if(interiorOverlap){for(const e of tileEdges(tiles[i]))addBadEdgePortion(e);for(const e of tileEdges(tiles[j]))addBadEdgePortion(e);badTileIds.add(tiles[i].id);badTileIds.add(tiles[j].id);conflicts++;}
+  }
+  const n=tiles.length; statusEl.textContent=n===0?'':`${n} tile${n===1?'':'s'} placed.`; undoBtn.disabled=history.length===0;}
+function miniSvg(proto){const showMarks=!(currentSet&&currentSet.hasBars&&hideMarksCheck.checked); const pts=proto.points, extra=showMarks?(proto.bars||[]).flatMap(b=>[b[0],b[1]]):[], guides=showMarks?(proto.guidePoints||[]).map(g=>g[1]):[], all=pts.concat(extra,guides), xs=all.map(p=>p[0]), ys=all.map(p=>p[1]); const minx=Math.min(...xs), maxx=Math.max(...xs), miny=Math.min(...ys), maxy=Math.max(...ys); const w=maxx-minx||1, h=maxy-miny||1; const s=78/Math.max(w,h), ox=(100-w*s)/2-minx*s, oy=(100-h*s)/2-miny*s; const map=p=>[(p[0]*s+ox).toFixed(1),(p[1]*s+oy).toFixed(1)]; const poly=pts.map(p=>map(p).join(',')).join(' '); const bars=showMarks?(proto.bars||[]).map(b=>{const a=map(b[0]), c=map(b[1]); return `<line class="bar" x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" style="stroke:${b[2]||MARK1}"></line>`;}).join(''):''; const labels=showMarks?(proto.guidePoints||[]).map(g=>{const p=map(g[1]); return `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#fff" stroke="${GW_BLUE}" stroke-width="2"></circle><text x="${(+p[0])+6}" y="${(+p[1])-6}" font-size="16" font-weight="700" fill="${GW_BLUE}">${g[0]}</text>`;}).join(''):''; return `<svg viewBox="0 0 100 100" aria-hidden="true"><polygon class="mini" points="${poly}"></polygon>${bars}${labels}</svg>`;}
+function populatePalette(){tilePalette.innerHTML=''; for(const [type,proto] of Object.entries(currentSet.tiles)){const b=document.createElement('button'); b.type='button'; b.className='tile-choice'; b.dataset.type=type; b.style.setProperty('--accent',proto.accent||GW_BLUE); b.title=proto.label; b.setAttribute('aria-label',proto.label); b.innerHTML=miniSvg(proto); b.addEventListener('pointerdown',paletteDown); tilePalette.appendChild(b);}}
+function setMode(m){mode=m; placeModeBtn.classList.toggle('active',m==='place'); panModeBtn.classList.toggle('active',m==='pan'); ghost=null; draw();}
+function loadSet(key){currentSet=SETS.find(s=>s.key===key)||SETS[0]; tiles=[]; history=[]; nextId=1; hideMarksRow.hidden=!currentSet.hasBars; if(!currentSet.hasBars)hideMarksCheck.checked=false; populatePalette(); fitDefaultView(); validate(); draw();}
+function fitDefaultView(){if(!currentSet)return; const all=Object.values(currentSet.tiles).flatMap(t=>t.points); const xs=all.map(p=>p[0]), ys=all.map(p=>p[1]); const w=Math.max(...xs)-Math.min(...xs), h=Math.max(...ys)-Math.min(...ys); view.scale=Math.min(cssW/(Math.max(w,3)*4),cssH/(Math.max(h,3)*4),95); view.tx=cssW/2; view.ty=cssH/2;}
+function draw(){ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle='#FFFCF6'; ctx.fillRect(0,0,cssW,cssH); drawGrid(); if(currentSet){for(const t of tiles)drawTile(t,1,false); if(ghost&&mode==='place')drawTile(ghost,.50,true); drawAllMarks();} ctx.restore();}
+function drawGrid(){const step=view.scale; if(step<18)return; ctx.strokeStyle='rgba(3,60,90,.055)'; ctx.lineWidth=1; const wx0=(-view.tx)/view.scale, wx1=(cssW-view.tx)/view.scale, wy0=(-view.ty)/view.scale, wy1=(cssH-view.ty)/view.scale, inc=step>80?.5:1; ctx.beginPath(); for(let x=Math.floor(wx0/inc)*inc;x<=wx1;x+=inc){const sx=worldToScreen([x,0])[0];ctx.moveTo(sx,0);ctx.lineTo(sx,cssH);} for(let y=Math.floor(wy0/inc)*inc;y<=wy1;y+=inc){const sy=worldToScreen([0,y])[1];ctx.moveTo(0,sy);ctx.lineTo(cssW,sy);} ctx.stroke();}
+function drawTile(tile,alpha=1,isGhost=false){const proto=currentSet.tiles[tile.type], pts=transformedPoints(tile).map(worldToScreen); ctx.save(); ctx.globalAlpha=alpha; ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.closePath(); ctx.fillStyle='#FFFFFF'; ctx.fill(); ctx.lineJoin='round'; ctx.lineCap='round'; ctx.strokeStyle=GW_BUFF; ctx.lineWidth=1.8; ctx.stroke(); for(const seg of badSegments){if(seg.tileId!==tile.id)continue; const a=worldToScreen(seg.a),b=worldToScreen(seg.b); ctx.strokeStyle=DANGER; ctx.lineWidth=4.2; ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();}
+  if(isGhost){ctx.strokeStyle=GW_BLUE;ctx.lineWidth=2;ctx.setLineDash([6,5]);ctx.stroke();} ctx.restore();}
+function drawAllMarks(){ctx.save(); if(currentSet.hasBars && !hideMarksCheck.checked){for(const t of tiles){drawMarks(t,currentSet.tiles[t.type]);} if(ghost&&mode==='place')drawMarks(ghost,currentSet.tiles[ghost.type]);} for(const t of tiles){drawGuidePoints(t,currentSet.tiles[t.type]);} if(ghost&&mode==='place')drawGuidePoints(ghost,currentSet.tiles[ghost.type]); ctx.restore();}
+function drawMarks(tile,proto){ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.globalAlpha=tile.id===-1?.70:1; for(const bar of (proto.bars||[])){const p=worldToScreen(apply(bar[0],tile.t)),q=worldToScreen(apply(bar[1],tile.t)); ctx.strokeStyle=bar[2]||MARK1; ctx.lineWidth=3.2; ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);ctx.stroke();} ctx.restore();}
+function drawGuidePoints(tile,proto){if(currentSet.key!=='penrose'||!(proto.guidePoints||[]).length)return; ctx.save(); ctx.globalAlpha=tile.id===-1?.78:1; ctx.font='700 14px Arial'; ctx.textBaseline='bottom'; for(const [label,pt] of proto.guidePoints){const p=worldToScreen(apply(pt,tile.t)); ctx.fillStyle='#FFFFFF'; ctx.strokeStyle=GW_BLUE; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p[0],p[1],4.2,0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.fillStyle=GW_BLUE; ctx.fillText(label,p[0]+6,p[1]-4);} ctx.restore();}
+function clientToCanvas(e){const r=canvas.getBoundingClientRect(); return [e.clientX-r.left,e.clientY-r.top];}
+function inCanvas(e){const r=canvas.getBoundingClientRect(); return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;}
+function placeNew(type,world){const tile={id:nextId++,type,t:transformForCenter(type,world,0)}; snapTile(tile); history.push(clone(tiles)); tiles.push(tile); validate(); draw();}
+function translateTile(tile,dx,dy){tile.t.x+=dx; tile.t.y+=dy;}
+function rotateTile(tile,deg){const ctr=tileCenter(tile), r=rotMatrix(deg), t=tile.t; const x=t.x-ctr[0], y=t.y-ctr[1]; tile.t={a:r[0]*t.a+r[1]*t.c,b:r[0]*t.b+r[1]*t.d,c:r[2]*t.a+r[3]*t.c,d:r[2]*t.b+r[3]*t.d,x:ctr[0]+r[0]*x+r[1]*y,y:ctr[1]+r[2]*x+r[3]*y,rot:((t.rot||0)+deg+360)%360};}
+function paletteDown(e){if(mode!=='place'||!currentSet)return; e.preventDefault(); const type=e.currentTarget.dataset.type; e.currentTarget.classList.add('dragging'); dragNew={type,button:e.currentTarget,moved:false}; window.addEventListener('pointermove',paletteMove,{passive:false}); window.addEventListener('pointerup',paletteUp,{once:true});}
+function paletteMove(e){if(!dragNew)return; e.preventDefault(); dragNew.moved=true; if(inCanvas(e)){const [sx,sy]=clientToCanvas(e), w=screenToWorld(sx,sy); ghost={id:-1,type:dragNew.type,t:transformForCenter(dragNew.type,w,0)}; snapTile(ghost);} else ghost=null; draw();}
+function paletteUp(e){window.removeEventListener('pointermove',paletteMove); if(!dragNew)return; dragNew.button.classList.remove('dragging'); if(inCanvas(e)){const [sx,sy]=clientToCanvas(e); placeNew(dragNew.type,screenToWorld(sx,sy));} ghost=null; dragNew=null; draw();}
+function pointerDown(e){e.preventDefault(); try{canvas.setPointerCapture(e.pointerId);}catch(_e){} pointerState.pointers.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(mode==='pan'){pointerState.dragging=true; pointerState.lastX=e.clientX; pointerState.lastY=e.clientY; if(pointerState.pointers.size===2){const ps=[...pointerState.pointers.values()]; pointerState.pinchDist=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y);} return;}
+  const [sx,sy]=clientToCanvas(e), w=screenToWorld(sx,sy), tile=topTileAt(w); if(tile){history.push(clone(tiles)); dragExisting={tile,startWorld:w,start:[e.clientX,e.clientY],baseT:clone(tile.t),moved:false};}}
+function pointerMove(e){if(dragExisting||pointerState.dragging)e.preventDefault(); const p=pointerState.pointers.get(e.pointerId); if(p){p.x=e.clientX;p.y=e.clientY;} if(mode==='place'){if(dragExisting){const movePx=Math.hypot(e.clientX-dragExisting.start[0],e.clientY-dragExisting.start[1]); if(movePx>5)dragExisting.moved=true; if(dragExisting.moved){const [sx,sy]=clientToCanvas(e), w=screenToWorld(sx,sy), dx=w[0]-dragExisting.startWorld[0], dy=w[1]-dragExisting.startWorld[1]; dragExisting.tile.t={...dragExisting.baseT,x:dragExisting.baseT.x+dx,y:dragExisting.baseT.y+dy}; validate(); draw();}} return;}
+  if(mode==='pan'&&pointerState.dragging){if(pointerState.pointers.size===2){const ps=[...pointerState.pointers.values()], rect=canvas.getBoundingClientRect(), d=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y), cx=(ps[0].x+ps[1].x)/2-rect.left, cy=(ps[0].y+ps[1].y)/2-rect.top; if(pointerState.pinchDist>0)zoomAt(cx,cy,d/pointerState.pinchDist); pointerState.pinchDist=d;} else {view.tx+=e.clientX-pointerState.lastX; view.ty+=e.clientY-pointerState.lastY; pointerState.lastX=e.clientX; pointerState.lastY=e.clientY; draw();}}}
+function pointerUp(e){try{canvas.releasePointerCapture(e.pointerId);}catch(_e){} pointerState.pointers.delete(e.pointerId); if(mode==='place'&&dragExisting){if(dragExisting.moved){snapTile(dragExisting.tile); validate();} else {dragExisting.tile.t=dragExisting.baseT; rotateTile(dragExisting.tile,currentSet.step); snapTile(dragExisting.tile); validate();} dragExisting=null;} if(pointerState.pointers.size===0)pointerState.dragging=false; draw();}
+function zoomAt(sx,sy,factor){const before=screenToWorld(sx,sy); view.scale=Math.max(18,Math.min(500,view.scale*factor)); view.tx=sx-before[0]*view.scale; view.ty=sy-before[1]*view.scale; draw();}
+function resize(){const r=canvas.getBoundingClientRect(); cssW=Math.max(1,r.width); cssH=Math.max(1,r.height); dpr=Math.max(1,window.devicePixelRatio||1); canvas.width=Math.round(cssW*dpr); canvas.height=Math.round(cssH*dpr); if(currentSet)fitDefaultView(); draw();}
+canvas.addEventListener('pointerdown',pointerDown);
+window.addEventListener('pointermove',pointerMove,{passive:false});
+window.addEventListener('pointerup',pointerUp);
+window.addEventListener('pointercancel',pointerUp);
+canvas.addEventListener('wheel',e=>{if(mode!=='pan')return; e.preventDefault(); const [sx,sy]=clientToCanvas(e); zoomAt(sx,sy,Math.exp(-e.deltaY*.001));},{passive:false});
+setSelect.addEventListener('change',()=>loadSet(setSelect.value)); undoBtn.addEventListener('click',()=>{if(!history.length)return; tiles=history.pop(); validate(); draw();}); resetBtn.addEventListener('click',()=>{history.push(clone(tiles)); tiles=[]; validate(); fitDefaultView(); draw();}); hideMarksCheck.addEventListener('change',()=>{populatePalette(); validate(); draw();}); placeModeBtn.addEventListener('click',()=>setMode('place')); panModeBtn.addEventListener('click',()=>setMode('pan'));
+for(const s of SETS){const opt=document.createElement('option'); opt.value=s.key; opt.textContent=s.name; setSelect.appendChild(opt);} window.addEventListener('resize',resize); resize(); loadSet(SETS[0].key);
+})();
+</script>
+</body>
+</html>
